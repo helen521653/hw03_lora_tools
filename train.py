@@ -14,10 +14,13 @@ import argparse
 import json
 import os
 import random
+
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 import time
 
 import numpy as np
 import torch
+import torch.nn.functional as F
 from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
 from transformers import (AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig,
                           Trainer, TrainingArguments)
@@ -85,6 +88,33 @@ class Collator:
         return {"input_ids": ids, "labels": lab, "attention_mask": att}
 
 
+class AnswerOnlyTrainer(Trainer):
+    """Лосс по токенам ответа без логитов на всём промпте.
+
+    Стандартный forward считает логиты по словарю (248k) для каждой позиции,
+    в float32 это несколько ГБ на батч и OOM на T4. Здесь lm_head применяется
+    только к позициям, где есть метка, а результат тот же: кросс-энтропия по ответу.
+    """
+
+    def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
+        labels = inputs["labels"]
+        base = model.get_base_model()                 # Qwen3_5ForCausalLM с LoRA внутри
+        with torch.autocast("cuda", dtype=torch.float16, enabled=torch.cuda.is_available()):
+            hidden = base.model(input_ids=inputs["input_ids"],
+                                attention_mask=inputs["attention_mask"]).last_hidden_state
+            shift_labels = labels[:, 1:]
+            mask = shift_labels != -100
+            logits = base.lm_head(hidden[:, :-1][mask])
+        loss = F.cross_entropy(logits.float(), shift_labels[mask], reduction="sum")
+        # если Trainer передал число токенов во всём накопленном батче, нормируем на него,
+        # иначе возвращаем среднее, и Trainer сам поделит на число шагов накопления
+        if self.model_accepts_loss_kwargs and num_items_in_batch is not None:
+            loss = loss / num_items_in_batch
+        else:
+            loss = loss / mask.sum().clamp(min=1)
+        return (loss, None) if return_outputs else loss
+
+
 def main():
     args = parse_args()
     set_seed(args.seed)
@@ -133,7 +163,7 @@ def main():
         remove_unused_columns=False,
         dataloader_num_workers=2, seed=args.seed,
     )
-    trainer = Trainer(model=model, args=targs, train_dataset=data,
+    trainer = AnswerOnlyTrainer(model=model, args=targs, train_dataset=data,
                       data_collator=Collator(tokenizer.pad_token_id))
 
     if torch.cuda.is_available():
