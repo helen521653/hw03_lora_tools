@@ -47,8 +47,9 @@ def parse_args():
     ap.add_argument("--epochs", type=float, default=1.0)
     ap.add_argument("--max_steps", type=int, default=-1)
     ap.add_argument("--lr", type=float, default=2e-4)
-    ap.add_argument("--batch_size", type=int, default=4)
-    ap.add_argument("--grad_accum", type=int, default=4)
+    ap.add_argument("--batch_size", type=int, default=2)
+    ap.add_argument("--grad_accum", type=int, default=8)
+    ap.add_argument("--no_grad_ckpt", action="store_true", help="выключить gradient checkpointing")
     ap.add_argument("--max_len", type=int, default=1536)
     ap.add_argument("--seed", type=int, default=42)
     return ap.parse_args()
@@ -142,7 +143,7 @@ def main():
     model = AutoModelForCausalLM.from_pretrained(
         args.model, dtype=torch.float32, quantization_config=quant_cfg, device_map=DEVICE_MAP)
     if quant_cfg is not None:
-        model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=False)
+        model = prepare_model_for_kbit_training(model, use_gradient_checkpointing=not args.no_grad_ckpt)
 
     lora_cfg = LoraConfig(r=args.rank, lora_alpha=args.alpha, lora_dropout=args.dropout,
                           target_modules=target_regex(args.targets), use_dora=args.dora,
@@ -159,6 +160,9 @@ def main():
         learning_rate=args.lr, lr_scheduler_type="cosine", warmup_steps=0.03,
         weight_decay=0.0, max_grad_norm=1.0,
         fp16=torch.cuda.is_available(), bf16=False,
+        # активации не храним, а пересчитываем на обратном проходе: иначе OOM на длинных батчах
+        gradient_checkpointing=not args.no_grad_ckpt,
+        gradient_checkpointing_kwargs={"use_reentrant": False},
         logging_steps=20, save_strategy="no", report_to="none",
         remove_unused_columns=False,
         dataloader_num_workers=2, seed=args.seed,
