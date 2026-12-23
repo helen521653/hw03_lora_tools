@@ -2,7 +2,7 @@
 
 **ФИО:** Лыкова Елена · **Группа:** М05-512д
 
-Адаптер: TODO (ссылка на Hugging Face Hub)
+Адаптер: [helen120/qwen3.5-0.8b-lora-tools](https://huggingface.co/helen120/qwen3.5-0.8b-lora-tools)
 
 ## Файлы
 
@@ -47,7 +47,7 @@ python train.py --output adapters/dora_r8_all  --train_limit 2000 --rank 8  --al
 
 ```bash
 # итоговый адаптер
-python predict.py --adapter <путь или id адаптера> --input data/test_inputs.jsonl --output test_answers.jsonl
+python predict.py --adapter helen120/qwen3.5-0.8b-lora-tools --input data/test_inputs.jsonl --output test_answers.jsonl
 # базовая модель, zero-shot
 python predict.py --adapter none --input data/test_inputs.jsonl --output test_answers_base.jsonl
 # базовая модель, 3 примера в промпте (примеры берутся из data/train.jsonl)
