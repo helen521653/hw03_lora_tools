@@ -25,6 +25,7 @@ def parse_args():
     ap.add_argument("--input", required=True)
     ap.add_argument("--output", required=True)
     ap.add_argument("--model", default=MODEL_ID)
+    ap.add_argument("--allow_cpu", action="store_true", help="разрешить запуск без GPU (только для проверки кода)")
     ap.add_argument("--shots", type=int, choices=[0, 3], default=0, help="примеры в промпте (для базовой модели)")
     ap.add_argument("--train", default="data/train.jsonl", help="откуда брать примеры для --shots 3")
     ap.add_argument("--batch_size", type=int, default=16)
@@ -89,6 +90,9 @@ def generate(model, tokenizer, prompts, batch_size, max_new_tokens):
 
 def main():
     args = parse_args()
+    if not torch.cuda.is_available() and not args.allow_cpu:
+        raise SystemExit("GPU не найден. В Colab: Среда выполнения -> Сменить среду выполнения -> T4 GPU. "
+                         "Для проверки кода на CPU добавьте --allow_cpu.")
     tokenizer = AutoTokenizer.from_pretrained(args.model)
     tokenizer.padding_side = "left"
     if tokenizer.pad_token is None:

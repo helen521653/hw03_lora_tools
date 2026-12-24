@@ -36,6 +36,7 @@ def parse_args():
     ap.add_argument("--train", default="data/train.jsonl")
     ap.add_argument("--output", required=True)
     ap.add_argument("--model", default=MODEL_ID)
+    ap.add_argument("--allow_cpu", action="store_true", help="разрешить запуск без GPU (только для проверки кода)")
     ap.add_argument("--rank", type=int, default=16)
     ap.add_argument("--alpha", type=int, default=32)
     ap.add_argument("--dropout", type=float, default=0.05)
@@ -118,6 +119,9 @@ class AnswerOnlyTrainer(Trainer):
 
 def main():
     args = parse_args()
+    if not torch.cuda.is_available() and not args.allow_cpu:
+        raise SystemExit("GPU не найден. В Colab: Среда выполнения -> Сменить среду выполнения -> T4 GPU. "
+                         "Для проверки кода на CPU добавьте --allow_cpu.")
     set_seed(args.seed)
     os.makedirs(args.output, exist_ok=True)
 
